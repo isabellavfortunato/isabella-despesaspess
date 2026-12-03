@@ -112,6 +112,17 @@
   .totals{margin-top:20px}
   .totals h2{font-family:'Spectral',serif;font-weight:600;font-size:17px;margin-bottom:12px}
   .catgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+  .catrow.clicavel{cursor:pointer;transition:border-color .12s ease,background .12s ease}
+  .catrow.clicavel:hover{border-color:var(--green)}
+  .catrow.sel{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+  .hbar-row.clicavel,.pie-leg-row.clicavel{cursor:pointer;border-radius:7px;transition:background .12s ease}
+  .hbar-row.clicavel:hover,.pie-leg-row.clicavel:hover{background:var(--line-soft)}
+  #catfiltro{margin:2px 0 10px}
+  .cf-chip{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 13px}
+  .cf-chip .dot{width:9px;height:9px;border-radius:50%;flex:none}
+  .cf-chip strong{font-weight:700}
+  .cf-x{font-family:inherit;font-size:12px;line-height:1;color:var(--muted);background:var(--line-soft);border:none;border-radius:50%;width:20px;height:20px;cursor:pointer;flex:none}
+  .cf-x:hover{background:var(--line);color:var(--ink)}
   .catrow{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px}
   .catrow .bar{flex:1}
   .catrow .name{font-size:12.5px;font-weight:550;display:flex;align-items:center;gap:7px}
@@ -255,6 +266,8 @@
     <div class="catgrid" id="catgrid"></div>
   </section>
 
+  <div id="catfiltro" hidden></div>
+
   <div class="list">
     <div class="listhead" id="listhead">
       <button class="hd" data-campo="data">Data <span class="ar"></span></button>
@@ -309,7 +322,8 @@ const COLORS = ["#2F7A55","#5B8C3E","#C77D2E","#A8493A","#C25E5E","#7A5C9E","#47
 
 const KEY="picpay-mai-2026";
 let store={cats:{},notes:{},custom:[],learned:{}};
-let filter="saida", fonte="tudo", query="", mes="todos";
+let filter="saida", fonte="tudo", query="", mes="todos", catFiltro=null;
+function setCatFiltro(c){catFiltro=(catFiltro===c)?null:c;renderAll();if(catFiltro!==null){const lst=document.querySelector(".list");if(lst)lst.scrollIntoView({behavior:"smooth",block:"start"});}}
 let sortCampo="data", sortDir="desc";
 let openIds=new Set();
 
@@ -403,6 +417,13 @@ function visible(){
   }
   return DADOS.filter(t=>{
     if(!inMonth(t))return false;
+    if(catFiltro!==null){
+      if(!ehDespesa(t))return false;
+      const c=store.cats[txid(t)]||"";
+      if(catFiltro==="__sem__"){if(c)return false;}else if(c!==catFiltro)return false;
+      if(query&&!t.destino.toLowerCase().includes(query))return false;
+      return true;
+    }
     if(filter==="saida"&&!ehDespesa(t))return false;
     if(filter==="entrada"&&(t.valor<0||ehInterno(t)))return false;
     if(filter==="pagcartao"&&t.fonte!=="Pagamento")return false;
@@ -547,7 +568,8 @@ function renderTotals(){
   if(!entries.length&&!semCat.length){grid.innerHTML='<div class="empty-state" style="grid-column:1/-1;padding:24px">Categorize alguma despesa para ver os totais aqui.</div>';return;}
   entries.forEach(([cat,o])=>{
     const col=colorFor(cat);const w=Math.round(Math.abs(o.total)/max*100);
-    const div=document.createElement("div");div.className="catrow";
+    const div=document.createElement("div");div.className="catrow clicavel";div.dataset.cat=cat;
+    if(catFiltro===cat)div.classList.add("sel");
     div.innerHTML=`<div class="bar"><div class="name"><span class="dot" style="background:${col}"></span>${esc(cat)}</div>
       <div class="meter"><span style="width:${w}%;background:${col}"></span></div>
       <div class="cnt">${o.count} ${o.count===1?"lançamento":"lançamentos"}</div></div>
@@ -556,13 +578,24 @@ function renderTotals(){
   });
   if(semCat.length){
     const tot=semCat.reduce((a,t)=>a+t.valor,0);
-    const div=document.createElement("div");div.className="catrow";div.style.borderStyle="dashed";
+    const div=document.createElement("div");div.className="catrow clicavel";div.dataset.cat="__sem__";div.style.borderStyle="dashed";
+    if(catFiltro==="__sem__")div.classList.add("sel");
     div.innerHTML=`<div class="bar"><div class="name"><span class="dot" style="background:var(--faint)"></span>Sem categoria</div>
       <div class="meter"><span style="width:${Math.round(Math.abs(tot)/max*100)}%;background:var(--faint)"></span></div>
       <div class="cnt">${semCat.length} ${semCat.length===1?"lançamento":"lançamentos"}</div></div>
       <div class="val2 tnum" style="color:var(--faint)">${money(tot)}</div>`;
     grid.appendChild(div);
   }
+  grid.onclick=e=>{const c=e.target.closest(".catrow");if(c&&c.dataset.cat)setCatFiltro(c.dataset.cat);};
+}
+function renderCatFiltro(){
+  const el=document.getElementById("catfiltro");if(!el)return;
+  if(catFiltro===null){el.hidden=true;el.innerHTML="";return;}
+  const nome=catFiltro==="__sem__"?"Sem categoria":catFiltro;
+  const col=catFiltro==="__sem__"?"var(--faint)":colorFor(catFiltro);
+  el.hidden=false;
+  el.innerHTML=`<span class="cf-chip"><span class="dot" style="background:${col}"></span>Mostrando só <strong>${esc(nome)}</strong><button class="cf-x" id="cf-limpar" title="Mostrar todas de novo">✕</button></span>`;
+  document.getElementById("cf-limpar").addEventListener("click",()=>{catFiltro=null;renderAll();});
 }
 
 function aplicarAprendido(){
@@ -599,7 +632,7 @@ function renderPie(){
     const cols=entries.map(([cat,val])=>{
       const w=Math.max(2,Math.round(val/max*100));
       const pct=Math.round(val/total*100);
-      return `<div class="hbar-row" title="${esc(cat)}: ${money(val)} · ${pct}%">
+      return `<div class="hbar-row clicavel" data-cat="${esc(cat)}" title="${esc(cat)}: ${money(val)} · ${pct}% (clique para filtrar)">
         <div class="hbar-name">${esc(cat)}</div>
         <div class="hbar-track"><div class="hbar-fill" style="width:${w}%;background:${colorFor(cat)}"></div></div>
         <div class="hbar-val">${money(val)} · ${pct}%</div>
@@ -611,14 +644,15 @@ function renderPie(){
     let off=0, arcs="";
     entries.forEach(([cat,val])=>{const len=val/total*C;arcs+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${colorFor(cat)}" stroke-width="${sw}" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 ${cx} ${cy})"></circle>`;off+=len;});
     const svg=`<svg width="176" height="176" viewBox="0 0 176 176" class="pie-svg">${arcs}<text x="${cx}" y="${cy-4}" text-anchor="middle" class="pie-center-label">Total</text><text x="${cx}" y="${cy+14}" text-anchor="middle" class="pie-center-val">${money(total)}</text></svg>`;
-    const legend=entries.map(([cat,val])=>{const pct=Math.round(val/total*100);return `<div class="pie-leg-row"><span class="pie-leg-dot" style="background:${colorFor(cat)}"></span><span class="pie-leg-name">${esc(cat)}</span><span class="pie-leg-val">${money(val)} · ${pct}%</span></div>`;}).join("");
+    const legend=entries.map(([cat,val])=>{const pct=Math.round(val/total*100);return `<div class="pie-leg-row clicavel" data-cat="${esc(cat)}" title="clique para ver só ${esc(cat)}"><span class="pie-leg-dot" style="background:${colorFor(cat)}"></span><span class="pie-leg-name">${esc(cat)}</span><span class="pie-leg-val">${money(val)} · ${pct}%</span></div>`;}).join("");
     corpo=`<div class="graf-body"><div class="pie-chart">${svg}</div><div class="pie-legend">${legend}</div></div>`;
   }
   wrap.innerHTML=topo+corpo;
   wrap.querySelectorAll(".graf-tog").forEach(btn=>btn.addEventListener("click",()=>{store.graficoModo=btn.dataset.m;save();renderPie();}));
+  wrap.querySelectorAll("[data-cat]").forEach(el=>el.addEventListener("click",()=>setCatFiltro(el.dataset.cat)));
 }
 
-function renderAll(){renderRows();renderSummary();renderPie();renderTotals();}
+function renderAll(){renderRows();renderSummary();renderPie();renderTotals();renderCatFiltro();}
 function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 
 document.getElementById("listhead").addEventListener("click",e=>{
@@ -628,8 +662,8 @@ document.getElementById("listhead").addEventListener("click",e=>{
   else{sortCampo=campo;sortDir=campo==="data"?"desc":"asc";}
   updateSort();renderRows();
 });
-document.getElementById("seg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;document.querySelectorAll("#seg button").forEach(x=>x.classList.remove("on"));b.classList.add("on");filter=b.dataset.f;renderRows();});
-document.getElementById("segfonte").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;document.querySelectorAll("#segfonte button").forEach(x=>x.classList.remove("on"));b.classList.add("on");fonte=b.dataset.o;renderRows();});
+document.getElementById("seg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;document.querySelectorAll("#seg button").forEach(x=>x.classList.remove("on"));b.classList.add("on");filter=b.dataset.f;catFiltro=null;renderRows();renderCatFiltro();renderTotals();});
+document.getElementById("segfonte").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;document.querySelectorAll("#segfonte button").forEach(x=>x.classList.remove("on"));b.classList.add("on");fonte=b.dataset.o;catFiltro=null;renderRows();renderCatFiltro();renderTotals();});
 document.getElementById("q").addEventListener("input",e=>{query=e.target.value.toLowerCase().trim();renderRows();});
 
 document.getElementById("suggest").addEventListener("click",()=>{
